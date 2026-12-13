@@ -1,0 +1,37 @@
+# Commands to reproduce the build and host-side verification.
+# Run them in order, in a single Bash session, from the hello-shared/ directory.
+# Host requirements: x86_64 Linux with bash, curl, tar, xz, sha256sum, make and file.
+
+# --- 1. Toolchain setup (Bootlin aarch64 glibc stable-2026.08-1, GCC 15.3.0) ---
+TOOLCHAIN=aarch64--glibc--stable-2026.08-1
+TOOLCHAIN_DIR=${TOOLCHAIN_DIR:-/tmp/toolchains}
+mkdir -p "$TOOLCHAIN_DIR"
+curl -fsSL -o "$TOOLCHAIN_DIR/$TOOLCHAIN.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/$TOOLCHAIN.tar.xz"
+echo "0213efac9b5577f20d58de9431960a191347ffc2257b27ffe7250522bf1f7867  $TOOLCHAIN_DIR/$TOOLCHAIN.tar.xz" | sha256sum -c -
+tar -xJf "$TOOLCHAIN_DIR/$TOOLCHAIN.tar.xz" -C "$TOOLCHAIN_DIR"
+"$TOOLCHAIN_DIR/$TOOLCHAIN/relocate-sdk.sh" 2>/dev/null
+export PATH="$TOOLCHAIN_DIR/$TOOLCHAIN/bin:$PATH"
+export CROSS_COMPILE=aarch64-linux-
+"${CROSS_COMPILE}gcc" --version
+
+# --- 2. Clean and build ---
+make clean
+make
+
+# --- 3. Architecture of both artifacts ---
+file build/hello build/libmessage.so
+
+# --- 4. Dependencies (NEEDED) and runtime search path (RPATH) ---
+"${CROSS_COMPILE}readelf" -d build/hello
+"${CROSS_COMPILE}readelf" -d build/libmessage.so
+
+# --- 5. Symbols: print_message undefined in hello, defined in libmessage.so; puts from libc ---
+"${CROSS_COMPILE}readelf" -W --dyn-syms build/hello
+"${CROSS_COMPILE}readelf" -W --dyn-syms build/libmessage.so
+"${CROSS_COMPILE}readelf" -V build/libmessage.so
+
+
+# === OPTIONAL: run on ARM64 hardware (not part of automated verification) ===
+# Replace <user>@<target> with the target's login.
+# scp build/hello build/libmessage.so <user>@<target>:~/hello-shared/
+# ssh <user>@<target> '~/hello-shared/hello'
